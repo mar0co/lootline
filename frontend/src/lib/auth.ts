@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch, apiPost } from './api'
 import type { User } from './types'
 
@@ -24,15 +24,23 @@ export function useMe() {
   })
 }
 
+/**
+ * Records who is logged in now, and forgets the previous person's orders and
+ * keys. Logging IN needs this too: a session can expire without a log out, and
+ * the next person to use the computer must not see what was left behind.
+ */
+export function switchUser(qc: QueryClient, user: User | null) {
+  qc.removeQueries({ queryKey: ['orders'] })
+  qc.removeQueries({ queryKey: ['order'] })
+  qc.setQueryData(ME_KEY, user)
+}
+
 export function useLogout() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => apiPost<null>('/auth/logout'),
     onSuccess: () => {
-      qc.setQueryData(ME_KEY, null)
-      // Drop the previous user's orders from memory.
-      qc.removeQueries({ queryKey: ['orders'] })
-      qc.removeQueries({ queryKey: ['order'] })
+      switchUser(qc, null)
     },
   })
 }

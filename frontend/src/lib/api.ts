@@ -26,6 +26,9 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   if (!res.ok) {
     throw new ApiError(res.status, body?.error?.code ?? 'unknown', body?.error?.message ?? res.statusText, body)
   }
+  // Not JSON, so not from our API (a proxy's error page, say). Report it now:
+  // a page given nothing to show would crash.
+  if (body === null && res.status !== 204) throw new ApiError(502, 'bad_response', 'Unexpected reply from the server.')
   return body as T
 }
 

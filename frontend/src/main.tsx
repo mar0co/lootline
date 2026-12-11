@@ -8,6 +8,7 @@ import '@fontsource/metropolis/700.css'
 import '@fontsource/metropolis/800.css'
 import './styles.css'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ApiError } from './lib/api'
 
 // TanStack Query caches API responses and handles loading/error states,
@@ -27,7 +28,10 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        {/* Last resort, for a crash outside the pages (the header, say). */}
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

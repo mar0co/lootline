@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { apiPost, errorMessage } from '../lib/api'
-import { ME_KEY, safeNext, useMe } from '../lib/auth'
+import { safeNext, switchUser, useMe } from '../lib/auth'
 import type { User } from '../lib/types'
 
 type Mode = 'login' | 'register'
@@ -35,7 +35,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const submit = useMutation({
     mutationFn: () => apiPost<User>(`/auth/${mode}`, { email: email.trim(), password }),
     onSuccess: (user) => {
-      qc.setQueryData(ME_KEY, user)
+      switchUser(qc, user)
       navigate(next, { replace: true })
     },
     onError: (err) => setError(errorMessage(err)),

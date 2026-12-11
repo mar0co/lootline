@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -118,11 +119,10 @@ type orderReq struct {
 	IdempotencyKey string     `json:"idempotency_key"`
 }
 
-var idemCounter int
+var idemCounter atomic.Int64 // atomic: some tests order from many goroutines at once
 
 func order(items ...CartItem) orderReq {
-	idemCounter++
-	return orderReq{Items: items, IdempotencyKey: fmt.Sprintf("checkout-%d-%d", time.Now().UnixNano(), idemCounter)}
+	return orderReq{Items: items, IdempotencyKey: fmt.Sprintf("checkout-%d-%d", time.Now().UnixNano(), idemCounter.Add(1))}
 }
 
 func item(offer int64, qty, price int) CartItem {
