@@ -1,0 +1,18 @@
+# Raw Claude Code transcripts (unredacted backup, local only)
+.ai-log-raw/
+# Extra strings to redact from the exported chat log (local only)
+.ai-log-redact.txt
+
+# Personal Claude Code overrides
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies / build output
+node_modules/
+dist/
+build/
+*.log

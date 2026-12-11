@@ -1,0 +1,115 @@
+# Lootline: the whole stack on one machine.
+#
+#   browser ──> web (Caddy: static React app + /api proxy) ──> api ──> content
+#                                                               └──> deals
+#   api, content and deals each use their OWN database on the one postgres.
+#
+# Only "web" publishes a port. content, deals and postgres are reachable only
+# inside the private Docker network, so the internet can never call them directly.
+#
+#   docker compose up -d --build                     # run everything
+#   docker compose --profile tunnel up -d --build    # ...plus the Cloudflare Tunnel
+#   docker compose up -d postgres                    # local dev: just the database
+
+name: lootline
+
+x-backend: &backend
+  build: ./backend
+  image: lootline-backend:local
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Read by deploy/postgres/init-databases.sh on the very first start.
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?set API_DB_PASSWORD in .env}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD:?set CONTENT_DB_PASSWORD in .env}
+      DEALS_DB_PASSWORD: ${DEALS_DB_PASSWORD:?set DEALS_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+    # Bound to 127.0.0.1 only: lets Go services and tools on the same machine
+    # connect during development, never exposed to the network.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    entrypoint: ["/usr/local/bin/api"]
+    environment:
+      DB_HOST: postgres
+      API_DB_PASSWORD: ${API_DB_PASSWORD}
+      CONTENT_URL: http://content:8081
+      DEALS_URL: http://deals:8082
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+
+  content:
+    <<: *backend
+    entrypoint: ["/usr/local/bin/content"]
+    environment:
+      DB_HOST: postgres
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD}
+
+  deals:
+    <<: *backend
+    entrypoint: ["/usr/local/bin/deals"]
+    environment:
+      DB_HOST: postgres
+      DEALS_DB_PASSWORD: ${DEALS_DB_PASSWORD}
+
+  # One-off job that fills all three databases with the demo catalog:
+  #   docker compose run --rm seed            (only if empty)
+  #   docker compose run --rm seed -reset     (wipe and reseed)
+  seed:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    entrypoint: ["/usr/local/bin/seed"]
+    command: ["-if-empty"]
+    environment:
+      DB_HOST: postgres
+      API_DB_PASSWORD: ${API_DB_PASSWORD}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD}
+      DEALS_DB_PASSWORD: ${DEALS_DB_PASSWORD}
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [api]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    ports:
+      - "${WEB_PORT:-8088}:80"
+
+  # Optional: Cloudflare Tunnel straight from this compose project.
+  # In the Cloudflare dashboard point the public hostname at http://web:80.
+  # Skip this if your homelab already runs cloudflared elsewhere; point that
+  # one at http://<docker-host-ip>:${WEB_PORT} instead.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [web]
+
+volumes:
+  pgdata:
+  caddy_data:

@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens, measured from eneba.com (computed styles, Dec 2026).
+ * Every component uses these names (bg-brand-900, text-muted, ...) instead of
+ * raw hex codes, so the whole look can be tuned from this one place.
+ */
+@theme {
+  --font-sans: "Metropolis", Arial, Helvetica, sans-serif;
+
+  --color-brand-950: #150733;
+  --color-brand-900: #1f0a4d; /* cards, panels, footer */
+  --color-brand-800: #351183; /* raised surfaces, hover */
+  --color-brand-700: #4618ac; /* page background */
+  --color-brand-500: #7a4edf; /* accents, focus rings */
+
+  --color-yellow: #fad318;    /* primary buttons (Add to cart, Register) */
+  --color-yellow-hover: #ffe04d;
+  --color-teal: #63e3c2;      /* badges, region labels */
+  --color-teal-dark: #23c299;
+  --color-green: #84e916;     /* savings, discounts */
+  --color-pink: #e76a8c;      /* warnings, sale tags */
+
+  --color-muted: #b3aac9;     /* secondary text */
+  --color-muted-light: #dcd8e6;
+
+  /* Hero: text slides in on each banner; the progress bar drives autoplay. */
+  --animate-fade-up: fade-up 500ms ease-out;
+  --animate-progress: progress 6s linear forwards;
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+}
+
+@layer base {
+  html {
+    color: white;
+    -webkit-font-smoothing: antialiased;
+    /* Soft light from the top corners so wide screens don't look flat. */
+    background:
+      radial-gradient(1100px 520px at 0% -8%, rgb(122 78 223 / 0.55), transparent 65%),
+      radial-gradient(900px 480px at 100% 0%, rgb(99 227 194 / 0.12), transparent 60%),
+      var(--color-brand-700);
+    background-repeat: no-repeat;
+    background-color: var(--color-brand-700);
+  }
+  body {
+    min-height: 100vh;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-teal);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* Eneba's primary button: flat yellow, square corners, extra-bold black text. */
+  .btn-primary {
+    @apply inline-flex h-11 items-center justify-center gap-2 bg-yellow px-5 text-[15px] font-extrabold text-black transition-colors duration-200 hover:bg-yellow-hover disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex h-11 items-center justify-center gap-2 border border-white/40 px-4 text-[15px] font-bold text-white transition-colors duration-200 hover:border-white hover:bg-white/10;
+  }
+  .chip {
+    @apply inline-flex h-9 items-center gap-1.5 border border-white/20 px-3 text-sm font-semibold text-muted-light transition-colors duration-200 hover:border-white/60 hover:text-white;
+  }
+  .chip-active {
+    @apply border-yellow bg-yellow text-black hover:border-yellow hover:text-black;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Wide but bounded: fills big monitors without lines of text running forever. */
+  .container-page {
+    @apply mx-auto w-full max-w-[1600px] px-4 md:px-6 xl:px-10;
+  }
+}

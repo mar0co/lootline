@@ -1,0 +1,45 @@
+# Caddy serves the built React app and forwards /api/* to the Go API, so the
+# browser sees ONE origin: no CORS configuration, and the session cookie can
+# be strict SameSite. TLS is terminated by Cloudflare in front of us, so Caddy
+# only speaks plain HTTP inside the homelab.
+{
+	admin off
+	servers {
+		# Requests arrive via cloudflared (a private IP). Trust the client IP it
+		# reports, so rate limiting later sees the real visitor, not the tunnel.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Demo site: keep it out of search engines.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080 {
+			# The visitor's real IP (resolved above), for the API's login rate limits.
+			# Set here, so a client-sent X-Real-IP is always overwritten.
+			header_up X-Real-IP {client_ip}
+		}
+	}
+
+	handle {
+		root * /srv
+		# Vite puts a content hash in every asset file name, so they can be cached forever.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# Client-side routing: unknown paths (/product/x) get index.html and React takes over.
+		try_files {path} /index.html
+		file_server
+	}
+}
