@@ -61,6 +61,9 @@
 
 	handle {
 		root * /srv
+		# Browsers may keep the page, but must ask if it is still current before using
+		# it. Otherwise visitors keep running the old version after an update.
+		header Cache-Control no-cache
 		# Client-side routing: unknown paths (/product/x) get index.html and React takes over.
 		try_files {path} /index.html
 		file_server
