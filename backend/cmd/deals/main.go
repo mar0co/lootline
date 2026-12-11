@@ -16,5 +16,6 @@ func main() {
 		DBPasswordEnv: "DEALS_DB_PASSWORD",
 		Migrations:    migrations.For("deals"),
 		Routes:        deals.Routes,
+		Background:    deals.RenewLoop,
 	})
 }

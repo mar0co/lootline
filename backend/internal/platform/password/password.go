@@ -32,11 +32,21 @@ const (
 
 var b64 = base64.RawStdEncoding
 
+// Every hash needs memoryKiB of RAM while it runs, so a burst of logins could
+// use up the whole server. At most 4 run at once; the rest wait their turn.
+var slots = make(chan struct{}, 4)
+
+func idKey(plain string, salt []byte, time, memory uint32, par uint8, keyLen uint32) []byte {
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	return argon2.IDKey([]byte(plain), salt, time, memory, par, keyLen)
+}
+
 // Hash returns a PHC-formatted argon2id hash with a fresh random salt.
 func Hash(plain string) string {
 	salt := make([]byte, saltLen)
 	rand.Read(salt) // never fails (crypto/rand panics instead on broken systems)
-	sum := argon2.IDKey([]byte(plain), salt, passes, memoryKiB, threads, hashLen)
+	sum := idKey(plain, salt, passes, memoryKiB, threads, hashLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, memoryKiB, passes, threads, b64.EncodeToString(salt), b64.EncodeToString(sum))
 }
@@ -64,6 +74,6 @@ func Verify(plain, encoded string) (bool, error) {
 	if err1 != nil || err2 != nil || len(want) == 0 {
 		return false, errMalformed
 	}
-	got := argon2.IDKey([]byte(plain), salt, time, memory, par, uint32(len(want)))
+	got := idKey(plain, salt, time, memory, par, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }

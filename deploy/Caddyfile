@@ -1,14 +1,16 @@
 # Caddy serves the built React app and forwards /api/* to the Go API, so the
 # browser sees ONE origin: no CORS configuration, and the session cookie can
-# be strict SameSite. TLS is terminated by Cloudflare in front of us, so Caddy
+# be strict SameSite. TLS is terminated by Tailscale Funnel in front of us, so Caddy
 # only speaks plain HTTP inside the homelab.
 {
 	admin off
 	servers {
-		# Requests arrive via cloudflared (a private IP). Trust the client IP it
-		# reports, so rate limiting later sees the real visitor, not the tunnel.
+		# Requests arrive via Tailscale Funnel on this machine (a private IP),
+		# which overwrites X-Forwarded-For with the real visitor. Trust only that
+		# header: any other one could be faked to dodge the login rate limits.
 		trusted_proxies static private_ranges
-		client_ip_headers CF-Connecting-IP X-Forwarded-For
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
 	}
 }
 

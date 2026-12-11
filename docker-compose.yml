@@ -8,23 +8,30 @@
 # inside the private Docker network, so the internet can never call them directly.
 #
 #   docker compose up -d --build                     # run everything
-#   docker compose --profile tunnel up -d --build    # ...plus the Cloudflare Tunnel
 #   docker compose up -d postgres                    # local dev: just the database
 
 name: lootline
 
+x-service: &service
+  restart: unless-stopped
+  logging: # keep at most 30 MB of logs per container
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
 x-backend: &backend
+  <<: *service
   build: ./backend
   image: lootline-backend:local
-  restart: unless-stopped
+  mem_limit: 384m
   depends_on:
     postgres:
       condition: service_healthy
 
 services:
   postgres:
+    <<: *service
     image: postgres:17-alpine
-    restart: unless-stopped
+    mem_limit: 768m
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -40,7 +47,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -53,9 +60,7 @@ services:
       API_DB_PASSWORD: ${API_DB_PASSWORD}
       CONTENT_URL: http://content:8081
       DEALS_URL: http://deals:8082
-      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
-      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
-      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:?set KEY_ENCRYPTION_KEY in .env}
 
   content:
     <<: *backend
@@ -70,6 +75,7 @@ services:
     environment:
       DB_HOST: postgres
       DEALS_DB_PASSWORD: ${DEALS_DB_PASSWORD}
+      DEALS_AUTO_RENEW: "true" # demo: ended deals come back an hour later
 
   # One-off job that fills all three databases with the demo catalog:
   #   docker compose run --rm seed            (only if empty)
@@ -85,30 +91,20 @@ services:
       API_DB_PASSWORD: ${API_DB_PASSWORD}
       CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD}
       DEALS_DB_PASSWORD: ${DEALS_DB_PASSWORD}
-      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:?set KEY_ENCRYPTION_KEY in .env}
 
   web:
+    <<: *service
     build: ./frontend
-    restart: unless-stopped
+    mem_limit: 256m
     depends_on: [api]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+    # 127.0.0.1 only: nothing on the network can connect. On the server,
+    # Tailscale Funnel runs on the same machine and forwards visitors here.
     ports:
-      - "${WEB_PORT:-8088}:80"
-
-  # Optional: Cloudflare Tunnel straight from this compose project.
-  # In the Cloudflare dashboard point the public hostname at http://web:80.
-  # Skip this if your homelab already runs cloudflared elsewhere; point that
-  # one at http://<docker-host-ip>:${WEB_PORT} instead.
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    profiles: [tunnel]
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-    depends_on: [web]
+      - "127.0.0.1:${WEB_PORT:-8088}:80"
 
 volumes:
   pgdata:

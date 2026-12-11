@@ -165,7 +165,7 @@ func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie 
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		// Secure when the visitor is on HTTPS (Cloudflare -> Caddy tells us via
+		// Secure when the visitor is on HTTPS (Funnel -> Caddy tells us via
 		// X-Forwarded-Proto); plain http://localhost keeps working in development.
 		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 	}
@@ -226,7 +226,7 @@ func sameOrigin(next http.Handler) http.Handler {
 }
 
 // clientIP is the visitor's address. Caddy sets X-Real-IP from the real client
-// (it trusts Cloudflare's header only from the tunnel); the API port itself is
+// (as reported by Tailscale Funnel, not the visitor); the API port itself is
 // never exposed to the internet, so the header cannot be forged from outside.
 func clientIP(r *http.Request) string {
 	if ip := r.Header.Get("X-Real-IP"); ip != "" {

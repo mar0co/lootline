@@ -7,7 +7,7 @@ payments, no real keys.
 - **Frontend:** React + TypeScript (Vite, React Router, TanStack Query, Tailwind)
 - **Backend:** Go, three services: `api` (public), `content` and `deals` (internal)
 - **Database:** PostgreSQL, one database and one login per service
-- **Hosting:** Docker Compose behind Caddy, published through a Cloudflare Tunnel
+- **Hosting:** Docker Compose behind Caddy, published through Tailscale Funnel
 
 ## Architecture
 

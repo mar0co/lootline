@@ -34,6 +34,7 @@ type Options struct {
 	DBPasswordEnv string // env var with that user's password
 	Migrations    fs.FS
 	Routes        func(Deps) http.Handler
+	Background    func(context.Context, Deps) // optional: runs alongside the server until shutdown
 }
 
 // Run starts the service and exits the process with status 1 on a fatal error.
@@ -63,6 +64,10 @@ func run(ctx context.Context, o Options, log *slog.Logger) error {
 	}
 	log.Info("migrations applied")
 
-	handler := httpx.Chain(o.Routes(Deps{DB: pool, Log: log}), httpx.Recover(log), httpx.Logger(log))
+	deps := Deps{DB: pool, Log: log}
+	if o.Background != nil {
+		go o.Background(ctx, deps)
+	}
+	handler := httpx.Chain(o.Routes(deps), httpx.Recover(log), httpx.Logger(log))
 	return httpx.Serve(ctx, config.String(o.AddrEnv, o.DefaultAddr), handler, log)
 }
