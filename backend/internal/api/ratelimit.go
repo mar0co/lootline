@@ -16,6 +16,9 @@ type limiter struct {
 	hits   map[string][]time.Time
 }
 
+// maxKeys bounds a limiter's memory when a flood of different visitors arrives.
+const maxKeys = 50_000
+
 func newLimiter(max int, window time.Duration) *limiter {
 	return &limiter{max: max, window: window, now: time.Now, hits: map[string][]time.Time{}}
 }
@@ -36,10 +39,22 @@ func (l *limiter) allow(key string) bool {
 		return false
 	}
 	l.hits[key] = append(recent, now)
-	if len(l.hits) > 50_000 { // crude memory cap under a flood of distinct keys
-		l.hits = map[string][]time.Time{}
+	if len(l.hits) > maxKeys {
+		l.sweep(now)
 	}
 	return true
+}
+
+// sweep forgets keys with no recent attempts, or everything if that is not enough.
+func (l *limiter) sweep(now time.Time) {
+	for key, times := range l.hits {
+		if now.Sub(times[len(times)-1]) >= l.window {
+			delete(l.hits, key)
+		}
+	}
+	if len(l.hits) > maxKeys {
+		clear(l.hits)
+	}
 }
 
 func (l *limiter) reset(key string) {

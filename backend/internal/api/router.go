@@ -25,12 +25,18 @@ type Server struct {
 	content *Upstream
 	deals   *Upstream
 
-	keys           *keycrypt.Box   // decrypts game keys for their buyers
-	payments       PaymentProvider // simulated in this project
-	reservationTTL time.Duration   // how long checkout holds keys for an unpaid order
-	loginLimit     *limiter        // failed-login guesses per account
-	loginIPLimit   *limiter        // login attempts per IP
-	registerLimit  *limiter        // sign-ups per IP
+	keys            *keycrypt.Box   // decrypts game keys for their buyers
+	payments        PaymentProvider // simulated in this project
+	reservationTTL  time.Duration   // how long checkout holds keys for an unpaid order
+	loginLimit      *limiter        // login attempts per account, from one IP
+	loginEmailLimit *limiter        // login attempts per account, from anywhere
+	loginIPLimit    *limiter        // login attempts per IP
+	registerLimit   *limiter        // sign-ups per IP
+	orderLimit      *limiter        // new orders per account
+	payLimit        *limiter        // payment attempts per account
+
+	checkout userLocks     // one order or payment at a time per account
+	paySlots chan struct{} // how many payments may run at once
 }
 
 // Routes builds the main API's HTTP handler.
@@ -58,6 +64,10 @@ func Routes(d app.Deps) http.Handler {
 
 func (s *Server) initLimits() {
 	s.loginLimit = newLimiter(10, 15*time.Minute)
+	s.loginEmailLimit = newLimiter(100, 15*time.Minute)
+	s.orderLimit = newLimiter(30, 15*time.Minute)
+	s.payLimit = newLimiter(30, 15*time.Minute)
+	s.paySlots = make(chan struct{}, 3) // well below the pool size (10)
 	s.loginIPLimit = newLimiter(50, 15*time.Minute)
 	s.registerLimit = newLimiter(10, time.Hour)
 }
@@ -83,7 +93,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
-	return sameOrigin(noStore(mux))
+	return withTimeout(requestTimeout, sameOrigin(noStore(mux)))
 }
 
 // noStore keeps personal API responses (orders, keys, the logged-in user) out

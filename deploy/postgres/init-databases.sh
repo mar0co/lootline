@@ -25,4 +25,6 @@ create_service_db lootline_deals   "$DEALS_DB_PASSWORD"
 
 # A throwaway database for the Go integration tests (TEST_DATABASE_URL).
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-     -c 'CREATE DATABASE lootline_test OWNER lootline_api;'
+     -c 'CREATE DATABASE lootline_test OWNER lootline_api;' \
+     -c 'REVOKE ALL ON DATABASE lootline_test FROM PUBLIC;' \
+     -c 'REVOKE ALL ON DATABASE postgres FROM PUBLIC;'

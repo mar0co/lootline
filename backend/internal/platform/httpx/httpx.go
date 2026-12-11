@@ -41,7 +41,7 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 }
 
 // maxBodyBytes caps request bodies so a client cannot make us read gigabytes.
-const maxBodyBytes = 1 << 20 // 1 MiB
+const maxBodyBytes = 64 << 10 // 64 KiB: the largest real request, a full cart, is about 2
 
 // DecodeJSON reads a JSON request body into dst. It rejects unknown fields,
 // trailing data and oversized bodies, which catches client bugs early.

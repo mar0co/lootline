@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -69,6 +70,11 @@ func parseProductQuery(v url.Values) (ProductQuery, error) {
 		Sort:     v.Get("sort"),
 		Page:     1,
 		PageSize: defaultPageSize,
+	}
+	for _, text := range []string{q.Q, q.Platform, q.Region} {
+		if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+			return q, errors.New("invalid characters")
+		}
 	}
 	if len(q.Q) > 100 {
 		return q, errors.New("q is too long")
@@ -295,8 +301,7 @@ func (s *Server) handleGetProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.log.Error("get product", "err", err)
-		httpx.WriteError(w, http.StatusInternalServerError, "internal", "could not load product")
+		s.serverError(w, "get product", err)
 		return
 	}
 	if release != nil {

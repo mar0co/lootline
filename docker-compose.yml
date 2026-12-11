@@ -14,6 +14,8 @@ name: lootline
 
 x-service: &service
   restart: unless-stopped
+  security_opt: ["no-new-privileges:true"] # nothing inside can gain extra rights
+  pids_limit: 256 # a runaway process cannot take the whole machine down
   logging: # keep at most 30 MB of logs per container
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
@@ -23,6 +25,8 @@ x-backend: &backend
   build: ./backend
   image: lootline-backend:local
   mem_limit: 384m
+  read_only: true # our Go programs never write files...
+  cap_drop: [ALL] # ...or need any special rights
   depends_on:
     postgres:
       condition: service_healthy
@@ -79,7 +83,8 @@ services:
 
   # One-off job that fills all three databases with the demo catalog:
   #   docker compose run --rm seed            (only if empty)
-  #   docker compose run --rm seed -reset     (wipe and reseed)
+  #   docker compose run --rm seed -restock   (add keys to offers that are running out)
+  #   docker compose run --rm seed -reset     (wipe everything, accounts' orders too, and reseed)
   seed:
     <<: *backend
     profiles: [tools]
@@ -97,6 +102,8 @@ services:
     <<: *service
     build: ./frontend
     mem_limit: 256m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE] # to listen on port 80
     depends_on: [api]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -36,6 +37,11 @@ const keyIsAvailable = `(k.status = 'available' OR (k.status = 'reserved' AND k.
 const (
 	maxCartLines = 20
 	maxQuantity  = 10
+
+	// Keys are free in this demo, so without these one visitor could hold or
+	// "buy" the whole stock.
+	maxPendingOrders = 3
+	maxKeysPerDay    = 20
 )
 
 type CartItem struct {
@@ -184,7 +190,10 @@ func writeConflict(w http.ResponseWriter, code, message string, q Quote) {
 	})
 }
 
-var errOutOfStock = errors.New("out of stock")
+var (
+	errOutOfStock = errors.New("out of stock")
+	errDailyLimit = errors.New("daily limit")
+)
 
 func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request, u User) {
 	var body struct {
@@ -205,6 +214,16 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request, u Use
 		return
 	}
 	ctx := r.Context()
+	if !s.orderLimit.allow(strconv.FormatInt(u.ID, 10)) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many orders in a short time. Wait a few minutes and try again.")
+		return
+	}
+	unlock, err := s.checkout.lock(ctx, u.ID)
+	if err != nil {
+		s.serverError(w, "create order: wait", err)
+		return
+	}
+	defer unlock()
 
 	// Same checkout attempt sent twice (double click, network retry): same order.
 	if id, ok, err := s.orderByIdempotencyKey(ctx, u.ID, body.IdempotencyKey); err != nil {
@@ -241,6 +260,11 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request, u Use
 		writeConflict(w, "out_of_stock", "Some items sold out while you were checking out.", q)
 		return
 	}
+	if errors.Is(err, errDailyLimit) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "daily_limit",
+			fmt.Sprintf("This demo shop sells up to %d keys per account per day.", maxKeysPerDay))
+		return
+	}
 	if err != nil {
 		s.serverError(w, "create order", err)
 		return
@@ -266,6 +290,10 @@ func (s *Server) placeOrder(ctx context.Context, userID int64, idemKey string, q
 	}
 	defer tx.Rollback(ctx) // no-op after Commit
 
+	if err := makeRoom(ctx, tx, userID, q); err != nil {
+		return 0, err
+	}
+
 	var orderID int64
 	var expiresAt time.Time
 	err = tx.QueryRow(ctx, `
@@ -275,6 +303,11 @@ func (s *Server) placeOrder(ctx context.Context, userID int64, idemKey string, q
 		RETURNING id, expires_at`, userID, q.TotalCents, idemKey, s.reservationTTL.Seconds()).Scan(&orderID, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A concurrent request with the same key got there first: use its order.
+		// Give our connection back before asking for another one, or enough of
+		// these at once would each hold one while waiting for one more, forever.
+		if err := tx.Rollback(ctx); err != nil {
+			return 0, err
+		}
 		id, _, err := s.orderByIdempotencyKey(ctx, userID, idemKey)
 		return id, err
 	}
@@ -322,6 +355,47 @@ func (s *Server) placeOrder(ctx context.Context, userID int64, idemKey string, q
 	return orderID, tx.Commit(ctx)
 }
 
+// makeRoom applies the per-account limits before a new order: it lets the
+// oldest unpaid orders expire, so at most maxPendingOrders hold keys, and
+// refuses if the account would go over its keys for the day.
+func makeRoom(ctx context.Context, tx pgx.Tx, userID int64, q Quote) error {
+	// Lock the account, so two orders at once cannot both pass the checks.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM orders WHERE user_id = $1 AND status = 'pending'
+		ORDER BY id DESC OFFSET $2 FOR UPDATE`, userID, maxPendingOrders-1)
+	if err != nil {
+		return err
+	}
+	old, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range old {
+		if err := expireOrder(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+
+	var today int
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(sum(i.quantity), 0) FROM orders o JOIN order_items i ON i.order_id = o.id
+		WHERE o.user_id = $1 AND o.created_at > now() - interval '1 day'
+		  AND (o.status = 'paid' OR (o.status = 'pending' AND o.expires_at > now()))`, userID).Scan(&today)
+	if err != nil {
+		return err
+	}
+	for _, l := range q.Lines {
+		today += l.Quantity
+	}
+	if today > maxKeysPerDay {
+		return errDailyLimit
+	}
+	return nil
+}
+
 func (s *Server) handlePay(w http.ResponseWriter, r *http.Request, u User) {
 	orderID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -342,7 +416,27 @@ func (s *Server) handlePay(w http.ResponseWriter, r *http.Request, u User) {
 		return
 	}
 
-	status, msg, err := s.pay(r.Context(), u.ID, orderID, body.Simulate)
+	if !s.payLimit.allow(strconv.FormatInt(u.ID, 10)) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many payment attempts. Wait a few minutes and try again.")
+		return
+	}
+	// pay holds a database connection while the provider answers. Wait for our
+	// turn here, without one, so slow payments never use them all up.
+	ctx := r.Context()
+	unlock, err := s.checkout.lock(ctx, u.ID)
+	if err != nil {
+		s.serverError(w, "pay: wait", err)
+		return
+	}
+	defer unlock()
+	select {
+	case s.paySlots <- struct{}{}:
+		defer func() { <-s.paySlots }()
+	case <-ctx.Done():
+		s.serverError(w, "pay: wait for a slot", ctx.Err())
+		return
+	}
+	status, msg, err := s.pay(ctx, u.ID, orderID, body.Simulate)
 	if err != nil {
 		s.serverError(w, "pay", err)
 		return

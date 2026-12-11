@@ -87,6 +87,37 @@ func WriteAPI(ctx context.Context, pool *pgxpool.Pool, games []Game, p Plan, box
 	return len(keyRows), tx.Commit(ctx)
 }
 
+// Restock adds keys to every offer that is down to fewer than `min`, and leaves
+// orders, accounts and prices alone. Offers seeded as sold out stay sold out.
+func Restock(ctx context.Context, pool *pgxpool.Pool, box *keycrypt.Box, min int) (added int, err error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `
+		SELECT offer_id, count(*) FILTER (WHERE status = 'available' OR (status = 'reserved' AND reserved_until < now()))
+		FROM product_keys GROUP BY offer_id`)
+	if err != nil {
+		return 0, err
+	}
+	var keyRows [][]any
+	var offer int64
+	var left int
+	if _, err := pgx.ForEachRow(rows, []any{&offer, &left}, func() error {
+		for range min - left {
+			keyRows = append(keyRows, []any{offer, box.Seal([]byte(newKeyCode()))})
+		}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	if err := copyRows(ctx, tx, "product_keys", []string{"offer_id", "code_ciphertext"}, keyRows); err != nil {
+		return 0, err
+	}
+	return len(keyRows), tx.Commit(ctx)
+}
+
 func WriteContent(ctx context.Context, pool *pgxpool.Pool, p Plan) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {

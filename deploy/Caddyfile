@@ -11,6 +11,13 @@
 		trusted_proxies static private_ranges
 		trusted_proxies_strict
 		client_ip_headers X-Forwarded-For
+		# Hang up on clients that send their request very slowly on purpose.
+		timeouts {
+			read_header 10s
+			read_body 15s
+			idle 1m
+		}
+		max_header_size 32KB
 	}
 }
 
@@ -22,12 +29,20 @@
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Browsers must use HTTPS here for the next year (ignored on plain http://localhost).
+		Strict-Transport-Security "max-age=31536000"
+		# What this site may load. If an attacker ever got a script into a page,
+		# the browser would refuse to run it. Game pictures come from IGDB.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://images.igdb.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		# Demo site: keep it out of search engines.
 		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}
 
 	handle /api/* {
+		request_body {
+			max_size 64KB
+		}
 		reverse_proxy api:8080 {
 			# The visitor's real IP (resolved above), for the API's login rate limits.
 			# Set here, so a client-sent X-Real-IP is always overwritten.
@@ -35,11 +50,17 @@
 		}
 	}
 
+	# Vite puts a content hash in every asset file name, so they can be cached
+	# forever. A missing one is a plain 404, never index.html.
+	handle /assets/* {
+		root * /srv
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
 	handle {
 		root * /srv
-		# Vite puts a content hash in every asset file name, so they can be cached forever.
-		@assets path /assets/*
-		header @assets Cache-Control "public, max-age=31536000, immutable"
 		# Client-side routing: unknown paths (/product/x) get index.html and React takes over.
 		try_files {path} /index.html
 		file_server

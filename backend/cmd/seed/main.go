@@ -3,6 +3,7 @@
 //	go run ./cmd/seed            # refuses if data already exists
 //	go run ./cmd/seed -reset     # wipe seeded tables and start over
 //	go run ./cmd/seed -if-empty  # do nothing if already seeded (used by Docker)
+//	go run ./cmd/seed -restock   # only add keys to offers that are running out
 package main
 
 import (
@@ -26,18 +27,19 @@ import (
 func main() {
 	reset := flag.Bool("reset", false, "replace existing seeded data")
 	ifEmpty := flag.Bool("if-empty", false, "exit quietly when the catalog already has products")
+	restock := flag.Bool("restock", false, "add keys to offers that are running out, and change nothing else")
 	flag.Parse()
 	config.LoadDotEnv(".env", "../.env")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if err := run(ctx, *reset, *ifEmpty); err != nil {
+	if err := run(ctx, *reset, *ifEmpty, *restock); err != nil {
 		fmt.Fprintln(os.Stderr, "seed:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, reset, ifEmpty bool) error {
+func run(ctx context.Context, reset, ifEmpty, restock bool) error {
 	games, err := seeddata.Games()
 	if err != nil {
 		return fmt.Errorf("read seeddata/games.json: %w", err)
@@ -55,6 +57,13 @@ func run(ctx context.Context, reset, ifEmpty bool) error {
 		return err
 	}
 	defer apiDB.Close()
+	if restock {
+		added, err := seed.Restock(ctx, apiDB, box, 5)
+		if err == nil {
+			fmt.Printf("added %d keys\n", added)
+		}
+		return err
+	}
 	contentDB, err := open(ctx, "lootline_content", "CONTENT_DB_PASSWORD", "content")
 	if err != nil {
 		return err
