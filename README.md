@@ -4,6 +4,9 @@ A digital game key marketplace in the style of eneba.com, built for the Eneba
 internship assignment. **Demo only:** not affiliated with Eneba, no real
 payments, no real keys.
 
+**Live: https://lootline.tailb014c4.ts.net** (make an account with any
+made-up email address; no confirmation is sent)
+
 - **Frontend:** React + TypeScript (Vite, React Router, TanStack Query, Tailwind)
 - **Backend:** Go, three services: `api` (public), `content` and `deals` (internal)
 - **Database:** PostgreSQL, one database and one login per service
@@ -21,6 +24,46 @@ The homepage is assembled from blocks. The `content` service decides which
 blocks appear and in what order; each block's data comes from the service that
 owns it. The `api` fetches them in parallel with a short timeout, so a slow or
 broken service removes one block instead of breaking the page.
+
+## What is in it
+
+| Part | What it does |
+|---|---|
+| Homepage | Banner, deals with countdowns and best sellers, all sent by the backend |
+| Store | Filters by platform, region and price, sorting, and pages |
+| Search | In the header of every page; copes with typos ("elden rng") and partial names |
+| Product page | Offers from several sellers, in stock and cheapest first |
+| Checkout | Cart, simulated payment (you pick success, decline or outage), then the key |
+| Accounts | Sign-up, login and order history; checkout needs an account |
+
+## Choices, and why
+
+The assignment says a few features done well beat many small ones, so most of
+the work went into **buying safely**:
+
+- **The server decides every price.** The cart holds only offers and
+  quantities. If a price changed while you were shopping, you are asked first.
+- **No key is sold twice.** An order reserves real keys for 15 minutes, using
+  Postgres row locks (`FOR UPDATE SKIP LOCKED`). A test has 40 buyers fight
+  over 11 keys at once.
+- **No double charges.** Each checkout has an idempotency key, so a double
+  click gives the same order, and the database allows one approved payment each.
+- **A failed payment loses nothing.** The keys stay reserved and you can retry.
+- **Game keys are encrypted** (AES-256-GCM) in the database; passwords are
+  hashed with argon2id.
+
+| Choice | Reason |
+|---|---|
+| Three services, not one | The assignment wants homepage blocks to have their own backend. If `deals` is down, the shop still sells at normal prices. |
+| REST, not GraphQL | Few, simple pages; easy to read, test and cache. |
+| Postgres for search | Its `pg_trgm` extension handles typos, so there is no search engine to run. |
+| Login cookie, not JWT | JavaScript cannot read it, and logging out really ends the session. |
+| Simulated payment | Lets you try a decline or an outage, which a test card makes harder. |
+| Self-hosted | Free, always on, and no cold starts. Tailscale Funnel gives it HTTPS without opening any ports. |
+
+Left out on purpose: seller accounts, email confirmation, refunds and reviews.
+Limits to know about: rate limits are kept in memory, so running several copies
+of `api` would need a shared store; an account can buy 20 keys a day.
 
 ## Run everything with Docker
 
@@ -74,12 +117,3 @@ cd frontend; npm test              # component and logic tests
 
 CI (`.github/workflows/ci.yml`) runs the Go tests against a real Postgres, the
 frontend tests, the type check and the Docker build on every push.
-
-## Deployment
-
-See [docs/deploy-homelab.md](docs/deploy-homelab.md).
-
-## AI chat history
-
-The full conversation with the coding agent is exported automatically to
-[docs/ai-log/](docs/ai-log/) (see `tools/ai-log/`).

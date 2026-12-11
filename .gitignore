@@ -3,8 +3,15 @@
 # Extra strings to redact from the exported chat log (local only)
 .ai-log-redact.txt
 
+# Submitted to Eneba privately, not published: the AI chat history (and the
+# script that exports it) and notes on the home server
+docs/
+tools/
+deploy/firewall/
+/private/
+
 # Personal Claude Code overrides
-.claude/settings.local.json
+.claude/
 
 # Secrets
 .env
