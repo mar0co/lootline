@@ -10,8 +10,7 @@ export function Layout() {
     <div className="flex min-h-screen flex-col">
       <Header />
       <main className="flex-1">
-        {/* The key gives each page a fresh boundary, so one crashed page does not block the next. */}
-        <ErrorBoundary key={pathname}>
+        <ErrorBoundary page={pathname}>
           <Outlet />
         </ErrorBoundary>
       </main>

@@ -42,7 +42,11 @@ export function StorePage() {
   useEffect(() => {
     document.title = `${title} | ${APP_NAME}`
   }, [title])
-  useEffect(() => window.scrollTo({ top: 0 }), [filters.page])
+  useEffect(() => {
+    // The braces matter: newer browsers return a promise from scrollTo, and
+    // React would try to run whatever an effect returns as its clean-up.
+    window.scrollTo({ top: 0 })
+  }, [filters.page])
 
   const data = result.data
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1

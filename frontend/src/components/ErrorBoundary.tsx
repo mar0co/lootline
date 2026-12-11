@@ -3,11 +3,18 @@ import { Component, type ReactNode } from 'react'
 // If a page crashes while drawing itself, React removes the whole app and
 // leaves a blank screen. This catches the crash and shows a way out instead.
 // (React only supports this as a class component.)
-export class ErrorBoundary extends Component<{ children: ReactNode }, { crashed: boolean }> {
+// Moving to another page (a new `page` value) gives it a fresh try.
+type Props = { children: ReactNode; page?: string }
+
+export class ErrorBoundary extends Component<Props, { crashed: boolean }> {
   state = { crashed: false }
 
   static getDerivedStateFromError() {
     return { crashed: true }
+  }
+
+  componentDidUpdate(before: Props) {
+    if (before.page !== this.props.page && this.state.crashed) this.setState({ crashed: false })
   }
 
   render() {
